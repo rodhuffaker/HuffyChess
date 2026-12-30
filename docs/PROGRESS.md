@@ -66,14 +66,16 @@ Everything remaining in this document (the rest of Milestone 13's Quality Pass, 
 - Added LAN disconnect tests: a real guest-side `LanSession::close()` mid-game, detected cleanly by the host (the previously-missing direction — prior coverage only closed from the host side); and abrupt no-data disconnects in both directions (process-killed style, distinct from the malformed/unexpected-message disconnects above) via raw scripted peers.
 - Added `stockfish_wrapper_tests`, a new cross-platform CTest target (the existing `stockfish_smoke` only builds on Windows against the real vendored engine, so it never ran here and never exercised failure paths). Covers `parseInfoLine` against empty/malformed/truncated UCI output lines, `locate()` path validation, and `start()`/`running()`/`analyze()`/`stop()` safety against a nonexistent executable and against a path that exists but can never actually run as a process — the closest proxy to "the engine crashed or isn't really Stockfish" obtainable without a platform-specific fake-engine fixture.
 - Added a repeated new-game stress test mirroring what the UI's `resetGame()` actually does: 300 cycles of constructing a fresh `Game`, reusing one autosave path across all of them, ending each game a different way (moves+undo, resignation, draw agreement, undo-on-empty-history). Confirms every fresh instance starts clean regardless of the previous game's outcome and that the autosave file stays valid, parsable PGN after hundreds of overwrites. Clean under ASan+UBSan — no leaks across the cycles.
+- Display/scaling tests: with the user's permission, launched the real app (not the dummy SDL driver) on the actual desktop and screenshotted it at all 5 documented window-size presets (1280x800 through 2560x1440) plus fullscreen, on hardware with a real high-DPI setting (`Xft.dpi=192`, giving `UiScale=2.0`). Found and fixed a real bug: the "Start Huffy Chess" dialog and four other `boardCenter`-anchored dialogs (game result, LAN game, save/load PGN, promotion) had no upper bound on `width * UiScale`, so at the two smallest presets the dialog was wider than the available workspace and spilled off the left edge of the window, rendering unreadable ("rt Huffy Chess" instead of "Start Huffy Chess"). Fixed by clamping each dialog's width to the workspace area left of the sidebar (`layout.splitter.x`), not `layout.board.w` (the square board's own size, which shrinks independently whenever height is the limiting dimension — an initial fix using that bound caused a regression at 1600x900, caught by re-screenshotting all 5 presets after the change and comparing). Re-verified all 5 presets and fullscreen after the fix: no clipping anywhere, and the three largest presets plus fullscreen render identically to before (no regression).
+- Known minor, non-blocking cosmetic issue found during the same pass: the WHITE/BLACK player-name column in the right-hand sidebar truncates long labels (e.g. "Player" renders as "Pla‌)") at the two smallest presets under 2x UI scale. Pre-existing, unrelated to the dialog-width bug above, and left as a documented follow-up rather than fixed now.
 
 ## In Progress
 
 Post-1.0 hardening (none of this blocks the Definition of Done above):
 
-- Milestone 13 Quality Pass: malformed-packet tests, LAN disconnect tests, engine-unavailable/misbehaving-output tests, and repeated-new-game tests are done. Still open: display/scaling tests, per DEV_PLAN.md §73. A true "real engine process crashes mid-search" test remains Windows-only and unwritten, since `Stockfish::start()` has no implementation on non-Windows at all (see Known Issues).
+- Milestone 13 Quality Pass is complete: malformed-packet tests, LAN disconnect tests, engine-unavailable/misbehaving-output tests, repeated-new-game tests, and display/scaling tests are all done, per DEV_PLAN.md §73. A true "real engine process crashes mid-search" test remains Windows-only and unwritten, since `Stockfish::start()` has no implementation on non-Windows at all (see Known Issues).
 - Optional physical two-computer LAN UI pass of host/join, UDP discovery, clock synchronization, and disconnect feedback.
-- Visual QA of the redesigned home screen at the supported window sizes.
+- Minor cosmetic sidebar player-name truncation at the two smallest window presets under 2x UI scale (see Completed log) is unfixed.
 
 ## Known Issues
 
@@ -86,9 +88,10 @@ Post-1.0 hardening (none of this blocks the Definition of Done above):
 
 Version 1.0 is met; these are optional post-1.0 hardening/polish items, not blockers:
 
-1. Continue Milestone 13 (Quality Pass): add display/scaling tests.
+1. Milestone 13 (Quality Pass) is complete; no further items queued there.
 2. Optionally perform a physical two-computer LAN UI pass (the protocol and loopback coverage are automated).
 3. Consider whether to revisit Stockfish-as-live-opponent (item 5/6 of the Definition of Done) given it was intentionally dropped in favor of the Club AI + post-game review design — only if that trade-off is later reconsidered.
+4. Optionally fix the minor sidebar player-name truncation noted above.
 
 ## Architecture Decisions
 
