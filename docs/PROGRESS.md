@@ -37,10 +37,13 @@ Milestones 0–12 are complete (Core, Game Rules, Local Board, Clocks, Stockfish
 - Added native Linux packaging: CPack `DEB` generator (shared-lib dependency auto-detection, `.desktop` entry, icon, `Recommends: stockfish`), and a Linux default-path probe for a system Stockfish binary (`/usr/games/stockfish`, etc.) alongside the existing Windows auto-detect.
 - Added a fully reproducible Windows installer build path that runs from Linux: `tools/windows/build-windows-installer.sh` cross-compiles with mingw-w64 against the official SDL2/SDL2_ttf/SDL2_mixer mingw devel packages (statically linking the MinGW runtime so no extra DLLs are needed beyond the three SDL ones), then packages with NSIS (`tools/windows/huffy-chess.nsi`) into a self-contained installer. Verified end-to-end under Wine: silent install lays down the exe/DLLs/assets, a Start Menu shortcut, and an Add/Remove Programs entry; silent uninstall removes all of it. Fixed a real bug found during that verification — the desktop-shortcut confirmation dialog previously hung forever on a silent install. Both the `.deb` and the Windows installer are attached to the `v0.1.0` GitHub release.
 - Started Milestone 13 (Quality Pass): a Debug build with `-Wall -Wextra -Wpedantic` on Linux produces zero warnings; all CTest targets (`chess_core_tests`, `lan_session_tests`, `audio_smoke`) pass clean under AddressSanitizer + UndefinedBehaviorSanitizer; a 5-second headless run of the actual SDL/ImGui app under the same sanitizers (dummy video/audio drivers) produced no reports.
+- Added malformed/hostile-input LAN tests covering the host's receive loop (previously only the guest side had this): a malformed payload with no newline, an unexpected message type, a frame header declaring a payload past the 64 KiB protocol limit, a frame that declares a body and then drops mid-transfer (TCP partial read), a zero-length frame, and a `parseMessage` type-field length boundary (32 chars accepted, 33 rejected). All assert a clean `Disconnected`/`Error` outcome with no hang or crash.
+- Running those new tests under ASan+UBSan caught a real pre-existing bug: `LanDiscovery::browse()`'s select loop re-read the shared socket handle separately for `FD_SET`, `select`, and `FD_ISSET`; a concurrent `stop()` could close and invalidate it mid-iteration, feeding `-1` into `FD_ISSET` (UBSan: "shift exponent -1 is negative"). Fixed by snapshotting the socket once per loop iteration.
+- Fixed test-suite flakiness: the LAN test ports (42420s) fell inside this machine's ephemeral port auto-assignment range (`32768`-`60999`), so an unrelated outgoing connection could occasionally steal one and fail a `bind()`. Moved them to the 29420s, below that range.
 
 ## In Progress
 
-- Milestone 13 Quality Pass: sanitizer/warning coverage so far is build+test-level only. Still needed: malformed-packet tests, engine (Stockfish) crash-recovery tests, LAN disconnect tests, repeated-new-game tests, and display/scaling tests, per DEV_PLAN.md §73.
+- Milestone 13 Quality Pass: malformed-packet tests are done. Still needed: engine (Stockfish) crash-recovery tests, LAN disconnect tests, repeated-new-game tests, and display/scaling tests, per DEV_PLAN.md §73.
 - Optional physical two-computer LAN UI pass of host/join, UDP discovery, clock synchronization, and disconnect feedback.
 - Visual QA of the redesigned home screen at the supported window sizes.
 
@@ -52,7 +55,7 @@ Milestones 0–12 are complete (Core, Game Rules, Local Board, Clocks, Stockfish
 
 ## Next Steps
 
-1. Continue Milestone 13 (Quality Pass): add malformed network-packet tests, Stockfish crash/unavailable-engine recovery tests, LAN disconnect tests, repeated-new-game tests, and display/scaling tests.
+1. Continue Milestone 13 (Quality Pass): add Stockfish crash/unavailable-engine recovery tests, LAN disconnect tests, repeated-new-game tests, and display/scaling tests.
 2. Optionally perform a physical two-computer LAN UI pass (the protocol and loopback coverage are automated).
 
 ## Architecture Decisions
