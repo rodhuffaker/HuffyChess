@@ -1,0 +1,17 @@
+# Build output
+/build/
+/build-*/
+/dist/
+/installer-smoke/
+build-package/
+build-linux/
+
+# Personal / runtime data
+/chesscom/
+/local-state/
+
+# Editor/OS cruft
+*.ini.bak
+
+# Vendored prebuilt binary (source is tracked above; exe exceeds GitHub's 100MB limit)
+external/stockfish/stockfish/stockfish-windows-x86-64.exe
