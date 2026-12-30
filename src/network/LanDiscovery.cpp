@@ -132,12 +132,19 @@ bool LanDiscovery::browse()
             auto nextAnnouncement = std::chrono::steady_clock::now();
             while (impl_->active)
             {
+                // Snapshot the socket once per iteration: `stop()` may concurrently
+                // close it and reset it to INVALID_SOCKET from another thread, and
+                // re-reading impl_->socket between FD_SET/select/FD_ISSET could see
+                // that change mid-iteration, passing -1 into FD_ISSET (UB).
+                const SOCKET currentSocket = impl_->socket;
+                if (currentSocket == INVALID_SOCKET)
+                    break;
                 fd_set readable;
                 FD_ZERO(&readable);
-                FD_SET(impl_->socket, &readable);
+                FD_SET(currentSocket, &readable);
                 timeval timeout{0, 200000};
-                const auto ready = select(static_cast<int>(impl_->socket + 1), &readable, nullptr, nullptr, &timeout);
-                if (ready > 0 && FD_ISSET(impl_->socket, &readable))
+                const auto ready = select(static_cast<int>(currentSocket + 1), &readable, nullptr, nullptr, &timeout);
+                if (ready > 0 && FD_ISSET(currentSocket, &readable))
                 {
                     std::array<char, 512> buffer{};
                     sockaddr_in sender{};
@@ -146,7 +153,7 @@ bool LanDiscovery::browse()
 #else
                     socklen_t senderLength = sizeof(sender);
 #endif
-                    const int bytes = recvfrom(impl_->socket,
+                    const int bytes = recvfrom(currentSocket,
                                                buffer.data(),
                                                static_cast<int>(buffer.size()),
                                                0,
@@ -190,7 +197,7 @@ bool LanDiscovery::browse()
                     broadcastAddress.sin_family = AF_INET;
                     broadcastAddress.sin_addr.s_addr = htonl(INADDR_BROADCAST);
                     broadcastAddress.sin_port = htons(DiscoveryPort);
-                    sendto(impl_->socket,
+                    sendto(currentSocket,
                            message.data(),
                            static_cast<int>(message.size()),
                            0,
