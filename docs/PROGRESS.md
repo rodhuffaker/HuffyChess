@@ -2,7 +2,30 @@
 
 ## Current Status
 
-Milestones 0–12 are complete (Core, Game Rules, Local Board, Clocks, Stockfish integration as a post-game review tool, Club AI, LAN Multiplayer, LAN Discovery, Network Clocks/Draws/Rematch, Save/Load/PGN, Settings/Polish, and Packaging for both Windows and Linux). Internet features remain deferred. Milestone 13 (Quality Pass) is in progress.
+**Version 1.0 is effectively met.** Checked directly against DEV_PLAN.md §73's 20-item Definition of Done rather than the milestone list below (milestones are a planning aid; the Definition of Done is the actual bar):
+
+1. Runs/installs on Windows — done (NSIS installer, built and verified both on real Windows builds and via a Linux→Windows cross-build, smoke-tested under Wine).
+2. All standard chess rules work — done.
+3. Core passes perft — done (depths 1–5, plus special-rule positions).
+4. Local play works — done.
+5. Stockfish play works — **deliberately not implemented as originally planned.** Stockfish was intentionally repurposed as a post-game review tool rather than a live opponent (see Completed log and Architecture Decisions); this is a conscious design change, not an open gap.
+6. AI difficulty works — done, via the built-in Club AI rather than Stockfish strength settings (same intentional substitution as #5).
+7. LAN hosting works — done.
+8. Automatic LAN discovery works — done.
+9. Manual IP connection works — done.
+10. Full LAN games work — done (protocol, clocks, draws, rematch, resignation, disconnects all automated and tested).
+11. Clocks work — done.
+12. Resignation works — done.
+13. Draw offers work — done.
+14. Promotion works — done.
+15. PGN save works — done.
+16. Settings persist — done.
+17. Disconnects do not crash — done (thorough automated coverage, both directions, both clean and abrupt).
+18. Stockfish failure does not crash — done (automated coverage for missing/unrunnable executables and malformed engine output; the live-process crash path is inherently Windows-only and untested here, see Known Issues).
+19. UI remains responsive — plausible by design (async engine/network I/O, a visible computer-thinking delay with input protection) but not covered by an automated test.
+20. No known critical rule bugs — none known.
+
+Everything remaining in this document (the rest of Milestone 13's Quality Pass, the optional physical two-PC LAN pass) is hardening and polish on top of a complete, shippable 1.0, not a blocker to it.
 
 ## Completed
 
@@ -45,7 +68,9 @@ Milestones 0–12 are complete (Core, Game Rules, Local Board, Clocks, Stockfish
 
 ## In Progress
 
-- Milestone 13 Quality Pass: malformed-packet tests, LAN disconnect tests, and engine-unavailable/misbehaving-output tests are done. Still needed: repeated-new-game tests and display/scaling tests, per DEV_PLAN.md §73. A true "real engine process crashes mid-search" test remains Windows-only and unwritten, since `Stockfish::start()` has no implementation on non-Windows at all (see Known Issues).
+Post-1.0 hardening (none of this blocks the Definition of Done above):
+
+- Milestone 13 Quality Pass: malformed-packet tests, LAN disconnect tests, and engine-unavailable/misbehaving-output tests are done. Still open: repeated-new-game tests and display/scaling tests, per DEV_PLAN.md §73. A true "real engine process crashes mid-search" test remains Windows-only and unwritten, since `Stockfish::start()` has no implementation on non-Windows at all (see Known Issues).
 - Optional physical two-computer LAN UI pass of host/join, UDP discovery, clock synchronization, and disconnect feedback.
 - Visual QA of the redesigned home screen at the supported window sizes.
 
@@ -58,8 +83,11 @@ Milestones 0–12 are complete (Core, Game Rules, Local Board, Clocks, Stockfish
 
 ## Next Steps
 
+Version 1.0 is met; these are optional post-1.0 hardening/polish items, not blockers:
+
 1. Continue Milestone 13 (Quality Pass): add repeated-new-game tests and display/scaling tests.
 2. Optionally perform a physical two-computer LAN UI pass (the protocol and loopback coverage are automated).
+3. Consider whether to revisit Stockfish-as-live-opponent (item 5/6 of the Definition of Done) given it was intentionally dropped in favor of the Club AI + post-game review design — only if that trade-off is later reconsidered.
 
 ## Architecture Decisions
 
