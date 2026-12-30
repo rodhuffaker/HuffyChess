@@ -2,7 +2,7 @@
 
 ## Current Status
 
-Milestones 1–4 and 7–8 are complete. LAN games support host-authoritative validation, clocks, and automatic UDP discovery; Internet features remain deferred. A self-contained Windows installer is now produced and validated.
+Milestones 0–12 are complete (Core, Game Rules, Local Board, Clocks, Stockfish integration as a post-game review tool, Club AI, LAN Multiplayer, LAN Discovery, Network Clocks/Draws/Rematch, Save/Load/PGN, Settings/Polish, and Packaging for both Windows and Linux). Internet features remain deferred. Milestone 13 (Quality Pass) is in progress.
 
 ## Completed
 
@@ -33,9 +33,14 @@ Milestones 1–4 and 7–8 are complete. LAN games support host-authoritative va
 - Moved persistent settings and game-history storage to each user's Local AppData `Huffy Chess` directory. Fresh installs begin with neutral player defaults (`Player`, `White`, and `Black`) rather than developer/test data.
 - Added a multi-resolution Huffy Chess application icon: a gold H medallion is embedded in both the game executable and installer. The installer creates a Start Menu shortcut, offers an optional desktop shortcut, and offers to launch the game on completion.
 - Corrected installed asset resolution: SVG pieces and move/capture audio are now loaded relative to the executable's `bin/assets` directory, so Start Menu and desktop shortcuts work regardless of their working directory.
+- Published the project to GitHub (`rodhuffaker/HuffyChess`, public), with personal chess.com data, local save state, and build output excluded via `.gitignore`.
+- Added native Linux packaging: CPack `DEB` generator (shared-lib dependency auto-detection, `.desktop` entry, icon, `Recommends: stockfish`), and a Linux default-path probe for a system Stockfish binary (`/usr/games/stockfish`, etc.) alongside the existing Windows auto-detect.
+- Added a fully reproducible Windows installer build path that runs from Linux: `tools/windows/build-windows-installer.sh` cross-compiles with mingw-w64 against the official SDL2/SDL2_ttf/SDL2_mixer mingw devel packages (statically linking the MinGW runtime so no extra DLLs are needed beyond the three SDL ones), then packages with NSIS (`tools/windows/huffy-chess.nsi`) into a self-contained installer. Verified end-to-end under Wine: silent install lays down the exe/DLLs/assets, a Start Menu shortcut, and an Add/Remove Programs entry; silent uninstall removes all of it. Fixed a real bug found during that verification — the desktop-shortcut confirmation dialog previously hung forever on a silent install. Both the `.deb` and the Windows installer are attached to the `v0.1.0` GitHub release.
+- Started Milestone 13 (Quality Pass): a Debug build with `-Wall -Wextra -Wpedantic` on Linux produces zero warnings; all CTest targets (`chess_core_tests`, `lan_session_tests`, `audio_smoke`) pass clean under AddressSanitizer + UndefinedBehaviorSanitizer; a 5-second headless run of the actual SDL/ImGui app under the same sanitizers (dummy video/audio drivers) produced no reports.
 
 ## In Progress
 
+- Milestone 13 Quality Pass: sanitizer/warning coverage so far is build+test-level only. Still needed: malformed-packet tests, engine (Stockfish) crash-recovery tests, LAN disconnect tests, repeated-new-game tests, and display/scaling tests, per DEV_PLAN.md §73.
 - Optional physical two-computer LAN UI pass of host/join, UDP discovery, clock synchronization, and disconnect feedback.
 - Visual QA of the redesigned home screen at the supported window sizes.
 
@@ -47,7 +52,8 @@ Milestones 1–4 and 7–8 are complete. LAN games support host-authoritative va
 
 ## Next Steps
 
-1. Optionally perform a physical two-computer LAN UI pass (the protocol and loopback coverage are automated).
+1. Continue Milestone 13 (Quality Pass): add malformed network-packet tests, Stockfish crash/unavailable-engine recovery tests, LAN disconnect tests, repeated-new-game tests, and display/scaling tests.
+2. Optionally perform a physical two-computer LAN UI pass (the protocol and loopback coverage are automated).
 
 ## Architecture Decisions
 
@@ -59,4 +65,4 @@ Milestones 1–4 and 7–8 are complete. LAN games support host-authoritative va
 
 ## Testing Status
 
-- CTest covers FEN round trips, UCI conversion, starting-position perft depths 1–5, castling, en passant, promotion, make/undo, game-end adjudication (mate, stalemate, fifty-move, repetition, insufficient material, resignation, and draw agreement), monotonic clocks (elapsed time, increment, pause, timeout, and late-move rejection), SAN/PGN, discovery-message validation, LAN message framing, a real Stockfish UCI analysis smoke test, and an end-to-end loopback host/guest session including accepted, rejected, and illegal move requests. The full Debug build and all four CTest targets pass; the NSIS installer has also been smoke-installed and inspected for bundled dependencies and absence of personal data.
+- CTest covers FEN round trips, UCI conversion, starting-position perft depths 1–5, castling, en passant, promotion, make/undo, game-end adjudication (mate, stalemate, fifty-move, repetition, insufficient material, resignation, and draw agreement), monotonic clocks (elapsed time, increment, pause, timeout, and late-move rejection), SAN/PGN, discovery-message validation, LAN message framing, a real Stockfish UCI analysis smoke test, and an end-to-end loopback host/guest session including accepted, rejected, and illegal move requests. The full Debug build and all four CTest targets pass. Both the `.deb` and the NSIS installer have been smoke-installed/uninstalled and inspected for bundled dependencies and absence of personal data. A Linux Debug build is warning-clean under `-Wall -Wextra -Wpedantic`, and all CTest targets plus a headless run of the SDL app pass under AddressSanitizer + UndefinedBehaviorSanitizer with no reports.
