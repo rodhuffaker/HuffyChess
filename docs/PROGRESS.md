@@ -65,12 +65,13 @@ Everything remaining in this document (the rest of Milestone 13's Quality Pass, 
 - Fixed test-suite flakiness: the LAN test ports (42420s) fell inside this machine's ephemeral port auto-assignment range (`32768`-`60999`), so an unrelated outgoing connection could occasionally steal one and fail a `bind()`. Moved them to the 29420s, below that range.
 - Added LAN disconnect tests: a real guest-side `LanSession::close()` mid-game, detected cleanly by the host (the previously-missing direction — prior coverage only closed from the host side); and abrupt no-data disconnects in both directions (process-killed style, distinct from the malformed/unexpected-message disconnects above) via raw scripted peers.
 - Added `stockfish_wrapper_tests`, a new cross-platform CTest target (the existing `stockfish_smoke` only builds on Windows against the real vendored engine, so it never ran here and never exercised failure paths). Covers `parseInfoLine` against empty/malformed/truncated UCI output lines, `locate()` path validation, and `start()`/`running()`/`analyze()`/`stop()` safety against a nonexistent executable and against a path that exists but can never actually run as a process — the closest proxy to "the engine crashed or isn't really Stockfish" obtainable without a platform-specific fake-engine fixture.
+- Added a repeated new-game stress test mirroring what the UI's `resetGame()` actually does: 300 cycles of constructing a fresh `Game`, reusing one autosave path across all of them, ending each game a different way (moves+undo, resignation, draw agreement, undo-on-empty-history). Confirms every fresh instance starts clean regardless of the previous game's outcome and that the autosave file stays valid, parsable PGN after hundreds of overwrites. Clean under ASan+UBSan — no leaks across the cycles.
 
 ## In Progress
 
 Post-1.0 hardening (none of this blocks the Definition of Done above):
 
-- Milestone 13 Quality Pass: malformed-packet tests, LAN disconnect tests, and engine-unavailable/misbehaving-output tests are done. Still open: repeated-new-game tests and display/scaling tests, per DEV_PLAN.md §73. A true "real engine process crashes mid-search" test remains Windows-only and unwritten, since `Stockfish::start()` has no implementation on non-Windows at all (see Known Issues).
+- Milestone 13 Quality Pass: malformed-packet tests, LAN disconnect tests, engine-unavailable/misbehaving-output tests, and repeated-new-game tests are done. Still open: display/scaling tests, per DEV_PLAN.md §73. A true "real engine process crashes mid-search" test remains Windows-only and unwritten, since `Stockfish::start()` has no implementation on non-Windows at all (see Known Issues).
 - Optional physical two-computer LAN UI pass of host/join, UDP discovery, clock synchronization, and disconnect feedback.
 - Visual QA of the redesigned home screen at the supported window sizes.
 
@@ -85,7 +86,7 @@ Post-1.0 hardening (none of this blocks the Definition of Done above):
 
 Version 1.0 is met; these are optional post-1.0 hardening/polish items, not blockers:
 
-1. Continue Milestone 13 (Quality Pass): add repeated-new-game tests and display/scaling tests.
+1. Continue Milestone 13 (Quality Pass): add display/scaling tests.
 2. Optionally perform a physical two-computer LAN UI pass (the protocol and loopback coverage are automated).
 3. Consider whether to revisit Stockfish-as-live-opponent (item 5/6 of the Definition of Done) given it was intentionally dropped in favor of the Club AI + post-game review design — only if that trade-off is later reconsidered.
 
