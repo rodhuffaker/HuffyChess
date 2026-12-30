@@ -40,10 +40,11 @@ Milestones 0–12 are complete (Core, Game Rules, Local Board, Clocks, Stockfish
 - Added malformed/hostile-input LAN tests covering the host's receive loop (previously only the guest side had this): a malformed payload with no newline, an unexpected message type, a frame header declaring a payload past the 64 KiB protocol limit, a frame that declares a body and then drops mid-transfer (TCP partial read), a zero-length frame, and a `parseMessage` type-field length boundary (32 chars accepted, 33 rejected). All assert a clean `Disconnected`/`Error` outcome with no hang or crash.
 - Running those new tests under ASan+UBSan caught a real pre-existing bug: `LanDiscovery::browse()`'s select loop re-read the shared socket handle separately for `FD_SET`, `select`, and `FD_ISSET`; a concurrent `stop()` could close and invalidate it mid-iteration, feeding `-1` into `FD_ISSET` (UBSan: "shift exponent -1 is negative"). Fixed by snapshotting the socket once per loop iteration.
 - Fixed test-suite flakiness: the LAN test ports (42420s) fell inside this machine's ephemeral port auto-assignment range (`32768`-`60999`), so an unrelated outgoing connection could occasionally steal one and fail a `bind()`. Moved them to the 29420s, below that range.
+- Added LAN disconnect tests: a real guest-side `LanSession::close()` mid-game, detected cleanly by the host (the previously-missing direction — prior coverage only closed from the host side); and abrupt no-data disconnects in both directions (process-killed style, distinct from the malformed/unexpected-message disconnects above) via raw scripted peers.
 
 ## In Progress
 
-- Milestone 13 Quality Pass: malformed-packet tests are done. Still needed: engine (Stockfish) crash-recovery tests, LAN disconnect tests, repeated-new-game tests, and display/scaling tests, per DEV_PLAN.md §73.
+- Milestone 13 Quality Pass: malformed-packet tests and LAN disconnect tests are done. Still needed: engine (Stockfish) crash-recovery tests, repeated-new-game tests, and display/scaling tests, per DEV_PLAN.md §73.
 - Optional physical two-computer LAN UI pass of host/join, UDP discovery, clock synchronization, and disconnect feedback.
 - Visual QA of the redesigned home screen at the supported window sizes.
 
@@ -55,7 +56,7 @@ Milestones 0–12 are complete (Core, Game Rules, Local Board, Clocks, Stockfish
 
 ## Next Steps
 
-1. Continue Milestone 13 (Quality Pass): add Stockfish crash/unavailable-engine recovery tests, LAN disconnect tests, repeated-new-game tests, and display/scaling tests.
+1. Continue Milestone 13 (Quality Pass): add Stockfish crash/unavailable-engine recovery tests, repeated-new-game tests, and display/scaling tests.
 2. Optionally perform a physical two-computer LAN UI pass (the protocol and loopback coverage are automated).
 
 ## Architecture Decisions
