@@ -537,6 +537,77 @@ int main()
     zeroLengthClient.stop();
     zeroLengthHost.close();
 
+    // A real guest hanging up mid-game (the most realistic "player quit or
+    // crashed" scenario) must be noticed by the host via its own LanSession,
+    // not just by a raw scripted peer.
+    constexpr std::uint16_t guestDisconnectPort = 29439;
+    LanSession guestDisconnectHost;
+    LanSession guestDisconnectGuest;
+    if (!guestDisconnectHost.host(guestDisconnectPort, true, 1, "Host Player") ||
+        !guestDisconnectGuest.join("127.0.0.1", guestDisconnectPort, "Guest Player") ||
+        !waitFor(guestDisconnectHost, EventType::Connected, event, "guest-disconnect host connected") ||
+        !waitFor(guestDisconnectGuest, EventType::Config, event, "guest-disconnect guest config") ||
+        !waitFor(guestDisconnectGuest, EventType::PlayerName, event, "guest-disconnect guest player name") ||
+        !waitFor(guestDisconnectGuest, EventType::Connected, event, "guest-disconnect guest connected") ||
+        !waitFor(guestDisconnectHost, EventType::PlayerName, event, "guest-disconnect host player name"))
+        return EXIT_FAILURE;
+    guestDisconnectGuest.sendMoveRequest("e7e5");
+    if (!waitFor(guestDisconnectHost, EventType::MoveRequest, event, "guest-disconnect move request") || event.value != "e7e5")
+        return EXIT_FAILURE;
+    guestDisconnectHost.sendAcceptedMove(event.value);
+    if (!waitFor(guestDisconnectGuest, EventType::MoveAccepted, event, "guest-disconnect move accepted") || event.value != "e7e5")
+        return EXIT_FAILURE;
+    guestDisconnectGuest.close();
+    if (!waitFor(guestDisconnectHost, EventType::Disconnected, event, "host sees guest disconnect") || guestDisconnectHost.active() ||
+        !ensureNoEvent(guestDisconnectHost, EventType::Disconnected, std::chrono::milliseconds{150}))
+        return EXIT_FAILURE;
+    guestDisconnectHost.close();
+
+    // An abrupt disconnect with no data at all (process killed, not misbehaving)
+    // is distinct from the malformed/unexpected-message cases above and must be
+    // handled the same clean way.
+    constexpr std::uint16_t hostAbruptPort = 29440;
+    LanSession hostAbruptHost;
+    ScriptedClient hostAbruptClient;
+    if (!hostAbruptHost.host(hostAbruptPort, true, 1, "Host Player") ||
+        !hostAbruptClient.start(
+            "127.0.0.1", hostAbruptPort,
+            [](SOCKET peer)
+            {
+                for (int i = 0; i < 4; ++i)
+                    if (!drainFrame(peer))
+                        return;
+                // Disconnect immediately with no further data.
+            }) ||
+        !waitFor(hostAbruptHost, EventType::Connected, event, "host abrupt connected") ||
+        !waitFor(hostAbruptHost, EventType::Disconnected, event, "host abrupt disconnect") || hostAbruptHost.active())
+        return EXIT_FAILURE;
+    hostAbruptClient.stop();
+    hostAbruptHost.close();
+
+    constexpr std::uint16_t guestAbruptPort = 29441;
+    LanSession guestAbruptGuest;
+    ScriptedServer guestAbruptServer;
+    if (!guestAbruptServer.start(
+            guestAbruptPort,
+            [](SOCKET peer)
+            {
+                sendFrame(peer, chess::network::frameMessage("hello", std::to_string(chess::network::ProtocolVersion)));
+                sendFrame(peer, chess::network::frameMessage("color", "white"));
+                sendFrame(peer, chess::network::frameMessage("config", "1"));
+                sendFrame(peer, chess::network::frameMessage("player", "black|Host Player"));
+                drainFrame(peer); // the guest's "player" reply, completing the handshake
+                // Disconnect immediately afterward with no gameplay messages.
+            }) ||
+        !guestAbruptGuest.join("127.0.0.1", guestAbruptPort, "Guest Player") ||
+        !waitFor(guestAbruptGuest, EventType::Config, event, "guest abrupt config") || event.value != "1" ||
+        !waitFor(guestAbruptGuest, EventType::PlayerName, event, "guest abrupt player") || event.value != "black|Host Player" ||
+        !waitFor(guestAbruptGuest, EventType::Connected, event, "guest abrupt connected") || event.value != "Connected as white." ||
+        !waitFor(guestAbruptGuest, EventType::Disconnected, event, "guest abrupt disconnect") || guestAbruptGuest.active())
+        return EXIT_FAILURE;
+    guestAbruptGuest.close();
+    guestAbruptServer.stop();
+
     std::cout << "LAN loopback session test passed\n";
     return EXIT_SUCCESS;
 }
