@@ -1314,6 +1314,15 @@ void drawImGuiWorkspace(App& a)
     const auto& theme = ui::desktopTheme();
     const ImVec2 boardCenter{static_cast<float>(layout.board.x + layout.board.w / 2),
                              static_cast<float>(layout.board.y + layout.board.h / 2)};
+    // Dialogs below are centered on boardCenter, which sits at the horizontal middle of
+    // the workspace (left of the sidebar splitter), so a width wider than that workspace
+    // would clip past its edge; clamp so small presets (1280x800) and high DPI scaling
+    // can never push a dialog off-screen. Note layout.board.w is the square board's own
+    // size (often much smaller, since it's also bounded by available height) and is not
+    // the right bound here.
+    const auto dialogWidth = [&layout](float desired) {
+        return std::min(desired, static_cast<float>(layout.splitter.x) - 32.0f);
+    };
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4{theme.panel.r / 255.0f, theme.panel.g / 255.0f, theme.panel.b / 255.0f, 1.0f});
     if (ImGui::BeginMainMenuBar())
     {
@@ -1356,7 +1365,7 @@ void drawImGuiWorkspace(App& a)
     if (a.mainMenu)
     {
         ImGui::SetNextWindowPos(boardCenter, ImGuiCond_Appearing, {0.5f, 0.5f});
-        ImGui::SetNextWindowSize({520.0f * UiScale, 0.0f}, ImGuiCond_Always);
+        ImGui::SetNextWindowSize({dialogWidth(520.0f * UiScale), 0.0f}, ImGuiCond_Always);
         bool showStart = true;
         if (ImGui::Begin("Start Huffy Chess", &showStart,
                          ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize))
@@ -1460,7 +1469,7 @@ void drawImGuiWorkspace(App& a)
     if (a.game.status() != GameStatus::InProgress && !a.replayMode && !a.mainMenu)
     {
         ImGui::SetNextWindowPos(boardCenter, ImGuiCond_Always, {0.5f, 0.5f});
-        ImGui::SetNextWindowSize({300.0f * UiScale, 0.0f}, ImGuiCond_Always);
+        ImGui::SetNextWindowSize({dialogWidth(300.0f * UiScale), 0.0f}, ImGuiCond_Always);
         ImGui::Begin("##game_result", nullptr,
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
                          ImGuiWindowFlags_AlwaysAutoResize);
@@ -1707,7 +1716,7 @@ void drawImGuiWorkspace(App& a)
     {
         ImGui::OpenPopup("LAN Game");
         ImGui::SetNextWindowPos(boardCenter, ImGuiCond_Appearing, {0.5f, 0.5f});
-        ImGui::SetNextWindowSize({430.0f * UiScale, 0.0f}, ImGuiCond_Appearing);
+        ImGui::SetNextWindowSize({dialogWidth(430.0f * UiScale), 0.0f}, ImGuiCond_Appearing);
         if (ImGui::BeginPopupModal("LAN Game", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
             ImGui::TextUnformatted("Host or join a local network game");
@@ -1761,7 +1770,7 @@ void drawImGuiWorkspace(App& a)
     {
         ImGui::OpenPopup("Save Game (PGN)");
         ImGui::SetNextWindowPos(boardCenter, ImGuiCond_Appearing, {0.5f, 0.5f});
-        ImGui::SetNextWindowSize({390.0f * UiScale, 0.0f}, ImGuiCond_Appearing);
+        ImGui::SetNextWindowSize({dialogWidth(390.0f * UiScale), 0.0f}, ImGuiCond_Appearing);
         if (ImGui::BeginPopupModal("Save Game (PGN)", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
             ImGui::TextUnformatted("Save the current game as a PGN file.");
@@ -1889,7 +1898,7 @@ void drawImGuiWorkspace(App& a)
     {
         ImGui::OpenPopup("Choose promotion");
         ImGui::SetNextWindowPos(boardCenter, ImGuiCond_Appearing, {0.5f, 0.5f});
-        ImGui::SetNextWindowSize({400.0f * UiScale, 0.0f}, ImGuiCond_Appearing);
+        ImGui::SetNextWindowSize({dialogWidth(400.0f * UiScale), 0.0f}, ImGuiCond_Appearing);
         if (ImGui::BeginPopupModal("Choose promotion", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
             ImGui::TextUnformatted("Promote pawn to");
