@@ -41,22 +41,24 @@ Milestones 0–12 are complete (Core, Game Rules, Local Board, Clocks, Stockfish
 - Running those new tests under ASan+UBSan caught a real pre-existing bug: `LanDiscovery::browse()`'s select loop re-read the shared socket handle separately for `FD_SET`, `select`, and `FD_ISSET`; a concurrent `stop()` could close and invalidate it mid-iteration, feeding `-1` into `FD_ISSET` (UBSan: "shift exponent -1 is negative"). Fixed by snapshotting the socket once per loop iteration.
 - Fixed test-suite flakiness: the LAN test ports (42420s) fell inside this machine's ephemeral port auto-assignment range (`32768`-`60999`), so an unrelated outgoing connection could occasionally steal one and fail a `bind()`. Moved them to the 29420s, below that range.
 - Added LAN disconnect tests: a real guest-side `LanSession::close()` mid-game, detected cleanly by the host (the previously-missing direction — prior coverage only closed from the host side); and abrupt no-data disconnects in both directions (process-killed style, distinct from the malformed/unexpected-message disconnects above) via raw scripted peers.
+- Added `stockfish_wrapper_tests`, a new cross-platform CTest target (the existing `stockfish_smoke` only builds on Windows against the real vendored engine, so it never ran here and never exercised failure paths). Covers `parseInfoLine` against empty/malformed/truncated UCI output lines, `locate()` path validation, and `start()`/`running()`/`analyze()`/`stop()` safety against a nonexistent executable and against a path that exists but can never actually run as a process — the closest proxy to "the engine crashed or isn't really Stockfish" obtainable without a platform-specific fake-engine fixture.
 
 ## In Progress
 
-- Milestone 13 Quality Pass: malformed-packet tests and LAN disconnect tests are done. Still needed: engine (Stockfish) crash-recovery tests, repeated-new-game tests, and display/scaling tests, per DEV_PLAN.md §73.
+- Milestone 13 Quality Pass: malformed-packet tests, LAN disconnect tests, and engine-unavailable/misbehaving-output tests are done. Still needed: repeated-new-game tests and display/scaling tests, per DEV_PLAN.md §73. A true "real engine process crashes mid-search" test remains Windows-only and unwritten, since `Stockfish::start()` has no implementation on non-Windows at all (see Known Issues).
 - Optional physical two-computer LAN UI pass of host/join, UDP discovery, clock synchronization, and disconnect feedback.
 - Visual QA of the redesigned home screen at the supported window sizes.
 
 ## Known Issues
 
 - The built-in Club AI is intentionally lightweight; it is a deeper local search, not a full engine.
+- `Stockfish::start()` is Windows-only: on every other platform it returns `false` unconditionally (no process-launch code path exists yet), so the engine-review feature is silently unavailable on Linux even though the `.deb` package `Recommends: stockfish`. The UI already degrades gracefully (`available()`/`running()` report false, no crash), but a real UCI subprocess has never actually been launched or analyzed on Linux.
 - A manual localhost UI pass verified randomized color assignment, move synchronization in both directions, and resignation propagation. Host-authoritative clock synchronization, draw negotiation, and rematch protocol are automated and transport-tested. A physical two-computer discovery/UI pass remains optional; reconnect/state recovery is not yet implemented.
 - Some Windows/MSBuild shells expose both `Path` and `PATH`, which can cause Visual Studio builds to fail with `MSB6001` from `CL.exe`. Normalize the environment so only one casing is exported before running `cmake --build`.
 
 ## Next Steps
 
-1. Continue Milestone 13 (Quality Pass): add Stockfish crash/unavailable-engine recovery tests, repeated-new-game tests, and display/scaling tests.
+1. Continue Milestone 13 (Quality Pass): add repeated-new-game tests and display/scaling tests.
 2. Optionally perform a physical two-computer LAN UI pass (the protocol and loopback coverage are automated).
 
 ## Architecture Decisions
