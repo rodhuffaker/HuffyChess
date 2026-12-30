@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Huffy Chess
+Comment=Native C++20 chess app with local play, LAN multiplayer, and a built-in AI
+Exec=huffy-chess
+Icon=huffy-chess
+Terminal=false
+Categories=Game;BoardGame;

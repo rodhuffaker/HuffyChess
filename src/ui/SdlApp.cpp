@@ -2999,6 +2999,19 @@ int runSdlApp()
             a.settings.stockfishPath = installedStockfish.string();
         else if (std::filesystem::is_regular_file(developmentStockfish))
             a.settings.stockfishPath = developmentStockfish.string();
+#ifndef _WIN32
+        else
+        {
+            for (const char* candidate : {"/usr/games/stockfish", "/usr/bin/stockfish", "/usr/local/bin/stockfish"})
+            {
+                if (std::filesystem::is_regular_file(candidate))
+                {
+                    a.settings.stockfishPath = candidate;
+                    break;
+                }
+            }
+        }
+#endif
     }
     a.stockfish.setExecutable(a.settings.stockfishPath);
     a.game.setAutosavePath(autosaveFileName());
