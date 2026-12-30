@@ -5,6 +5,8 @@
 /installer-smoke/
 build-package/
 build-linux/
+tools/windows/mingw-sdl/
+tools/windows/win-stage/
 
 # Personal / runtime data
 /chesscom/

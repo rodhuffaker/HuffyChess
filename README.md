@@ -14,6 +14,13 @@ The project detects the installed SDL2 package from vcpkg on Windows. On other s
 
 Run `build/huffy-chess.exe` (or `build/Debug/huffy-chess.exe` for Visual Studio generators).
 
+## Releases
+
+Prebuilt installers are attached to each [GitHub release](https://github.com/rodhuffaker/HuffyChess/releases):
+
+- **Linux:** a `.deb` built via `cpack -G DEB` (see `CMakeLists.txt`'s `CPACK_DEBIAN_*` settings). Installs a desktop launcher, icon, and recommends the `stockfish` apt package for engine analysis.
+- **Windows:** an NSIS installer. Build it on Windows with CMake + the vendored `tools/nsis-3.12-setup.exe`, then `cpack -C Release -G NSIS64` from the build directory. It can also be cross-built from Linux with `tools/windows/build-windows-installer.sh` (uses mingw-w64 and the official SDL2 mingw devel packages).
+
 ## Troubleshooting
 
 - Some Windows/MSBuild environments expose both `Path` and `PATH`. That can make Visual Studio builds fail with `MSB6001` from `CL.exe` because the environment dictionary treats those keys as duplicates. If that happens, normalize the environment so only one of them is exported before invoking `cmake --build`.
