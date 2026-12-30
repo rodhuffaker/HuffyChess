@@ -185,6 +185,47 @@ int main()
               value == "e2e4",
           "LAN message framing");
     check(!network::parseMessage("not-a-frame", type, value), "LAN malformed message rejected");
+
+    // Repeated new-game stress: the UI's resetGame() replaces the App's Game with
+    // a fresh instance on every New Game / rematch / resign-confirm, reusing one
+    // autosave path across all of them. Simulate many such cycles, ending each
+    // game a different way, to catch state bleeding between instances or autosave
+    // corruption from being overwritten hundreds of times in a row.
+    {
+        constexpr int cycles = 300;
+        const auto autosavePath = std::filesystem::temp_directory_path() / "chesslan_repeated_new_game_test.pgn";
+        for (int i = 0; i < cycles; ++i)
+        {
+            Game cycle;
+            cycle.setAutosavePath(autosavePath);
+            check(cycle.history().empty() && cycle.status() == GameStatus::InProgress &&
+                      cycle.position().fen() == Position::starting().fen(),
+                  "repeated new game starts clean regardless of the previous game's outcome");
+            switch (i % 4)
+            {
+            case 0:
+                check(cycle.submitMove(move("e2e4")) && cycle.submitMove(move("e7e5")) && cycle.submitMove(move("g1f3")) &&
+                          cycle.undo() && cycle.history().size() == 2,
+                      "repeated new game plays and undoes moves");
+                break;
+            case 1:
+                cycle.resign(Color::White);
+                check(cycle.status() == GameStatus::WhiteResigned, "repeated new game resignation");
+                break;
+            case 2:
+                cycle.agreeDraw();
+                check(cycle.status() == GameStatus::DrawAgreement, "repeated new game draw agreement");
+                break;
+            case 3:
+                check(!cycle.undo(), "repeated new game undo with empty history is safe");
+                break;
+            }
+        }
+        check(std::filesystem::exists(autosavePath), "autosave file exists after repeated cycles");
+        check(Game::loadPgn(autosavePath).has_value(), "autosave file remains valid PGN after repeated overwrites");
+        std::filesystem::remove(autosavePath);
+    }
+
     if (failures)
     {
         std::cerr << failures << " test(s) failed\n";
