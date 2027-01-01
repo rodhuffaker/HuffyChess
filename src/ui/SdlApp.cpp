@@ -100,6 +100,13 @@ struct Animation
     Uint32 started{};
 };
 
+struct FlipAnimation
+{
+    bool active{};
+    Uint32 started{};
+};
+constexpr Uint32 FlipAnimationDuration = 320;
+
 float desktopUiScale()
 {
 #ifdef CHESSLAN_WITH_X11
@@ -166,10 +173,10 @@ struct App
     players::SimpleAI ai;
     engine::Stockfish stockfish;
     int timePreset{};
-    int computerSide{};
-    int newGameMode{}; // 0 local, 1 computer, 2 LAN
+    int computerSide{2}; // default to playing the computer (human as White)
+    int newGameMode{1}; // 0 local, 1 computer, 2 LAN
     bool randomComputerColor{true};
-    bool mainMenu{true};
+    bool mainMenu{false};
     bool hasRecovery{};
     bool setupMenu{};
     bool lanMenu{};
@@ -195,6 +202,7 @@ struct App
     std::optional<Move> hint;
     std::optional<engine::Analysis> engineAnalysis;
     bool analysisEnabled{};
+    bool engineSectionOpen{};
     std::string analyzedFen;
     PerformanceReview performanceReview{};
     std::optional<std::chrono::steady_clock::time_point> aiMoveDue;
@@ -212,6 +220,10 @@ struct App
     std::string toast;
     Uint32 toastUntil{};
     Animation animation{};
+    FlipAnimation flipAnimation{};
+    SDL_Texture* flipTexture{};
+    int flipTextureW{};
+    int flipTextureH{};
 };
 
 ui::WorkspaceLayout workspace(const App& a)
@@ -220,7 +232,16 @@ ui::WorkspaceLayout workspace(const App& a)
     int height = DefaultWindowHeight;
     if (a.window)
         SDL_GetWindowSize(a.window, &width, &height);
-    return ui::workspaceLayout(width, height, a.settings.sidebarRatio, UiScale);
+    auto layout = ui::workspaceLayout(width, height, a.settings.sidebarRatio, UiScale);
+    if (a.settings.boardZoom < 1.0f)
+    {
+        int zoomed = static_cast<int>(layout.board.w * a.settings.boardZoom);
+        zoomed = std::max(160, zoomed - zoomed % 8);
+        const int cx = layout.board.x + layout.board.w / 2;
+        const int cy = layout.board.y + layout.board.h / 2;
+        layout.board = {cx - zoomed / 2, cy - zoomed / 2, zoomed, zoomed};
+    }
+    return layout;
 }
 
 SDL_Color rgb(Uint8 r, Uint8 g, Uint8 b)
@@ -366,6 +387,56 @@ SDL_Point usableDisplayResolution(int selection)
     return {std::max(900, static_cast<int>(requested.width * scale)),
             std::max(640, static_cast<int>(requested.height * scale))};
 }
+// Since the window is borderless (no OS title bar), the window manager has no
+// edges of its own to offer for drag-resizing; this hands it a margin near
+// each edge/corner to treat as a resize handle, so dragging still works.
+SDL_HitTestResult SDLCALL windowHitTest(SDL_Window* window, const SDL_Point* pt, void* data)
+{
+    int w{}, h{};
+    SDL_GetWindowSize(window, &w, &h);
+    const int margin = std::max(4, static_cast<int>(8 * UiScale));
+    const bool left = pt->x < margin;
+    const bool right = pt->x >= w - margin;
+    const bool top = pt->y < margin;
+    const bool bottom = pt->y >= h - margin;
+    if (top && left) return SDL_HITTEST_RESIZE_TOPLEFT;
+    if (top && right) return SDL_HITTEST_RESIZE_TOPRIGHT;
+    if (bottom && left) return SDL_HITTEST_RESIZE_BOTTOMLEFT;
+    if (bottom && right) return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+    if (left) return SDL_HITTEST_RESIZE_LEFT;
+    if (right) return SDL_HITTEST_RESIZE_RIGHT;
+    if (top) return SDL_HITTEST_RESIZE_TOP;
+    if (bottom) return SDL_HITTEST_RESIZE_BOTTOM;
+    // Blank stretches of our own top bar (menu row and the HUFFY CHESS row
+    // below it) double as a drag handle, the way a native title bar would;
+    // the regions actually covered by menus/buttons/icons stay SDL_HITTEST_NORMAL
+    // so clicking them still works.
+    if (auto* app = static_cast<App*>(data))
+    {
+        const auto layout = workspace(*app);
+        const int menuButtonsStart = w - static_cast<int>(150 * UiScale);
+        const int menuLeftSafe = static_cast<int>(220 * UiScale);
+        if (pt->y < layout.menu.h)
+        {
+            if (pt->x > menuLeftSafe && pt->x < menuButtonsStart)
+                return SDL_HITTEST_DRAGGABLE;
+        }
+        else if (pt->y < layout.menu.h + layout.toolbar.h)
+        {
+            const int toolbarLeftSafe = static_cast<int>(260 * UiScale);
+            if (pt->x > toolbarLeftSafe && pt->x < layout.splitter.x)
+                return SDL_HITTEST_DRAGGABLE;
+        }
+    }
+    return SDL_HITTEST_NORMAL;
+}
+SDL_Point fillDisplayBounds()
+{
+    SDL_Rect usable{};
+    if (SDL_GetDisplayUsableBounds(0, &usable) != 0 || usable.w <= 0 || usable.h <= 0)
+        return {DefaultWindowWidth, DefaultWindowHeight};
+    return {usable.w, usable.h};
+}
 void applyDisplayResolution(App& a)
 {
     if (a.settings.fullscreen)
@@ -374,11 +445,17 @@ void applyDisplayResolution(App& a)
     SDL_SetWindowSize(a.window, resolution.x, resolution.y);
     SDL_SetWindowPosition(a.window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
 }
+// "Fullscreen" here means starting maximized, not SDL's exclusive
+// SDL_WINDOW_FULLSCREEN_DESKTOP mode: the window stays a normal borderless,
+// resizable window (our own top bar replaces the OS title bar) that just
+// happens to start maximized, so the window manager's own maximize/restore
+// semantics (and our own minimize/restore button) keep working normally.
 void applyFullscreen(App& a)
 {
-    SDL_SetWindowFullscreen(a.window, a.settings.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-    if (!a.settings.fullscreen)
-        applyDisplayResolution(a);
+    if (a.settings.fullscreen)
+        SDL_MaximizeWindow(a.window);
+    else
+        SDL_RestoreWindow(a.window);
 }
 void applyApplicationTheme(App& a)
 {
@@ -534,7 +611,8 @@ SDL_Color squareColor(const App& a, int square)
                                               {{229, 228, 200, 255}, {77, 116, 152, 255}},
                                               {{220, 225, 230, 255}, {96, 114, 135, 255}},
                                               {{242, 232, 215, 255}, {143, 98, 68, 255}},
-                                              {{105, 125, 145, 255}, {37, 52, 70, 255}}};
+                                              {{105, 125, 145, 255}, {37, 52, 70, 255}},
+                                              {{224, 190, 142, 255}, {132, 78, 41, 255}}};
     return themes[a.settings.boardTheme][((square & 7) + (square >> 3)) % 2];
 }
 SDL_Rect squareRect(const App& a, int square)
@@ -1353,7 +1431,16 @@ void drawImGuiWorkspace(App& a)
                 a.openBoardSettings = true;
             ImGui::EndMenu();
         }
-        ImGui::SameLine(ImGui::GetWindowWidth() - 58.0f * UiScale);
+        ImGui::SameLine(ImGui::GetWindowWidth() - 150.0f * UiScale);
+        if (ImGui::Button(a.settings.fullscreen ? "\u25a2" : "\u25a1", {34.0f * UiScale, 0.0f}))
+        {
+            a.settings.fullscreen = !a.settings.fullscreen;
+            applyFullscreen(a);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("\u2013", {34.0f * UiScale, 0.0f}))
+            SDL_MinimizeWindow(a.window);
+        ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.34f, 0.16f, 0.17f, 1.0f});
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4{0.52f, 0.21f, 0.22f, 1.0f});
         if (ImGui::Button("Exit", {48.0f * UiScale, 0.0f}))
@@ -1464,6 +1551,11 @@ void drawImGuiWorkspace(App& a)
     ImGui::TextDisabled("%s  |  %s  |  %s %s / %s %s", gameStatusText(a.game).c_str(), mode.c_str(),
                         whitePlayerLabel(a).c_str(), clockText(a.game.clocks().white).c_str(), blackPlayerLabel(a).c_str(),
                         clockText(a.game.clocks().black).c_str());
+    if (a.toastUntil > SDL_GetTicks())
+    {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4{0.47f, 0.77f, 0.6f, 1.0f}, "  \u2022  %s", a.toast.c_str());
+    }
     ImGui::End();
 
     if (a.game.status() != GameStatus::InProgress && !a.replayMode && !a.mainMenu)
@@ -1487,8 +1579,19 @@ void drawImGuiWorkspace(App& a)
     ImGui::Begin("##sidebar", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
     ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_Text), "GAME");
     ImGui::TextDisabled("%s", gameStatusText(a.game).c_str());
+    {
+        const std::string mode = networkGame(a) ? "LAN game"
+                                  : a.computerSide ? ("Computer game \u00b7 " + difficultyName(a.settings.aiDifficulty))
+                                                   : "Local game \u00b7 2 players";
+        ImGui::TextColored(ImVec4{0.78f, 0.6f, 0.38f, 1.0f}, "%s", mode.c_str());
+        const float modeTextWidth = ImGui::CalcTextSize(mode.c_str()).x;
+        const float changeButtonSpace = 66.0f * UiScale;
+        if (ImGui::GetWindowWidth() - modeTextWidth > changeButtonSpace + 16.0f * UiScale)
+            ImGui::SameLine(ImGui::GetWindowWidth() - changeButtonSpace);
+        if (ImGui::SmallButton("Change"))
+            openNewGameSetup(a);
+    }
     const auto clocks = a.game.clocks();
-    ImGui::TextDisabled("Players");
     if (ImGui::BeginTable("players", 3, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings))
     {
         const float sideColumnWidth = ImGui::CalcTextSize("WHITE").x + 8.0f * UiScale;
@@ -1513,14 +1616,14 @@ void drawImGuiWorkspace(App& a)
         ImGui::EndTable();
     }
     ImGui::TextDisabled("Board actions");
-    if (iconButton("sidebar_flip", ActionIcon::Flip, "Flip board"))
+    if (ImGui::Button(a.flipped ? "\u21c4 Unflip board" : "\u21c4 Flip board", {-1.0f, 0.0f}))
         handlePanelAction(a, PanelAction::Flip);
-    ImGui::SameLine();
     ImGui::BeginDisabled(a.game.status() != GameStatus::InProgress);
-    if (iconButton("sidebar_draw", ActionIcon::Draw, networkGame(a) ? "Offer draw" : "Agree draw"))
+    const float halfWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+    if (ImGui::Button(networkGame(a) ? "Offer draw" : "Agree draw", {halfWidth, 0.0f}))
         handlePanelAction(a, PanelAction::Draw);
     ImGui::SameLine();
-    if (iconButton("sidebar_resign", ActionIcon::Resign, "Resign"))
+    if (ImGui::Button("Resign", {halfWidth, 0.0f}))
         a.confirmAction = ConfirmAction::Resign;
     ImGui::EndDisabled();
     if (!a.game.history().empty())
@@ -1547,9 +1650,17 @@ void drawImGuiWorkspace(App& a)
     }
     ImGui::Separator();
     ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_Text), "MOVE LIST");
-    // Keep enough dedicated space for the evaluation, depth, PV, and stop
-    // control. Move history remains scrollable when the dock is short.
-    if (ImGui::BeginChild("moves", {0.0f, -290.0f}, true))
+    // Size the move list to its actual content (so an empty or short game
+    // doesn't leave a big empty box), but never beyond the space left over
+    // after the collapsible engine section below it: just its header row
+    // when collapsed, or enough for the evaluation/PV/controls when open.
+    const float moveRowHeight = ImGui::GetTextLineHeightWithSpacing();
+    const float movesContentHeight =
+        moveRowHeight * 1.6f + std::ceil(a.game.history().size() / 2.0f) * moveRowHeight + 8.0f * UiScale;
+    const float reservedBelow = a.engineSectionOpen ? 290.0f : 48.0f;
+    const float movesMaxHeight = std::max(80.0f * UiScale, ImGui::GetContentRegionAvail().y - reservedBelow);
+    const float movesHeight = std::clamp(movesContentHeight, 80.0f * UiScale, movesMaxHeight);
+    if (ImGui::BeginChild("moves", {0.0f, movesHeight}, true))
     {
         if (ImGui::BeginTable("moves_table", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY))
         {
@@ -1575,10 +1686,15 @@ void drawImGuiWorkspace(App& a)
                 ImGui::PopFont();
             ImGui::EndTable();
         }
-        ImGui::EndChild();
     }
+    ImGui::EndChild();
     ImGui::Separator();
+    if (ImGui::ArrowButton("##engineToggle", a.engineSectionOpen ? ImGuiDir_Down : ImGuiDir_Right))
+        a.engineSectionOpen = !a.engineSectionOpen;
+    ImGui::SameLine();
     ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_Text), "ENGINE");
+    if (a.engineSectionOpen)
+    {
     const bool analysisAllowed = a.replayMode || a.game.status() != GameStatus::InProgress;
     if (!analysisAllowed)
     {
@@ -1649,6 +1765,7 @@ void drawImGuiWorkspace(App& a)
         if (ImGui::Button("Configure engine", {-1.0f, 0.0f}))
             a.openBoardSettings = true;
     }
+    }
     ImGui::End();
 
     ImGui::SetNextWindowPos({static_cast<float>(layout.splitter.x), static_cast<float>(layout.splitter.y)});
@@ -1674,7 +1791,7 @@ void drawImGuiWorkspace(App& a)
         const char* applicationThemes[] = {"Dark", "Light", "Classic", "Nord", "Solarized Dark"};
         if (ImGui::Combo("Application theme", &a.settings.applicationTheme, applicationThemes, IM_ARRAYSIZE(applicationThemes)))
             applyApplicationTheme(a);
-        const char* themes[] = {"Green Tournament", "Classic Wood", "Blue Slate", "Cool Gray", "Walnut", "Midnight"};
+        const char* themes[] = {"Green Tournament", "Classic Wood", "Blue Slate", "Cool Gray", "Walnut", "Midnight", "Chessmaster Wood"};
         ImGui::Combo("Board theme", &a.settings.boardTheme, themes, IM_ARRAYSIZE(themes));
         char playerName[64]{};
         std::snprintf(playerName, sizeof(playerName), "%s", a.settings.playerName.c_str());
@@ -1754,8 +1871,8 @@ void drawImGuiWorkspace(App& a)
                         if (!a.lanMenu)
                             ImGui::CloseCurrentPopup();
                     }
-                ImGui::EndChild();
             }
+            ImGui::EndChild();
             if (ImGui::Button("Cancel"))
             {
                 a.lanMenu = false;
@@ -1830,8 +1947,8 @@ void drawImGuiWorkspace(App& a)
                         a.pgnLibrary = false;
                         ImGui::CloseCurrentPopup();
                     }
-                ImGui::EndChild();
             }
+            ImGui::EndChild();
             if (ImGui::Button("Cancel"))
             {
                 a.pgnLibrary = false;
@@ -2126,18 +2243,156 @@ void drawConfirmation(App& a)
     ui::drawButton(a.renderer, a.font, {{370, 392, 132, 38}, "Confirm"});
     ui::drawButton(a.renderer, a.font, {{522, 392, 132, 38}, "Cancel"});
 }
-void drawBoard(App& a)
+struct CapturedPieces
+{
+    std::vector<PieceType> byWhite; // black pieces White has captured
+    std::vector<PieceType> byBlack; // white pieces Black has captured
+};
+
+int pieceValue(PieceType type)
+{
+    switch (type)
+    {
+        case PieceType::Pawn:
+            return 1;
+        case PieceType::Knight:
+        case PieceType::Bishop:
+            return 3;
+        case PieceType::Rook:
+            return 5;
+        case PieceType::Queen:
+            return 9;
+        default:
+            return 0;
+    }
+}
+
+CapturedPieces computeCaptured(const Game& game)
+{
+    CapturedPieces result;
+    for (const auto& gm : game.history())
+    {
+        if (!(gm.move.flags & Capture))
+            continue;
+        int square = gm.move.to;
+        if (gm.move.flags & EnPassant)
+            square = gm.move.to + (gm.undo.sideToMove == Color::White ? -8 : 8);
+        const Piece captured = gm.undo.board[square];
+        if (captured.type == PieceType::None)
+            continue;
+        if (gm.undo.sideToMove == Color::White)
+            result.byWhite.push_back(captured.type);
+        else
+            result.byBlack.push_back(captured.type);
+    }
+    auto byValueDesc = [](PieceType x, PieceType y) { return pieceValue(x) > pieceValue(y); };
+    std::sort(result.byWhite.begin(), result.byWhite.end(), byValueDesc);
+    std::sort(result.byBlack.begin(), result.byBlack.end(), byValueDesc);
+    return result;
+}
+
+void drawCapturedTrays(App& a)
+{
+    if (!a.assets)
+        return;
+    // Positioned from the unzoomed layout (not workspace(a)'s zoomed board
+    // rect), so these strips stay put and stay full-width regardless of the
+    // board's current zoom level.
+    int winW{}, winH{};
+    SDL_GetWindowSize(a.window, &winW, &winH);
+    const auto layout = ui::workspaceLayout(winW, winH, a.settings.sidebarRatio, UiScale);
+    const int frame = ui::boardFrameMargin(UiScale);
+    const int boardTop = layout.board.y - frame;
+    const int boardBottom = layout.board.y + layout.board.h + frame;
+    const int stripLeft = 0;
+    const int stripWidth = layout.splitter.x;
+    const auto captured = computeCaptured(a.game);
+    const bool whiteAtBottom = !a.flipped;
+    const auto& bottomPieces = whiteAtBottom ? captured.byWhite : captured.byBlack;
+    const auto& topPieces = whiteAtBottom ? captured.byBlack : captured.byWhite;
+    const Color bottomColor = whiteAtBottom ? Color::White : Color::Black;
+    const Color topColor = whiteAtBottom ? Color::Black : Color::White;
+    int bottomValue = 0;
+    for (auto type : bottomPieces)
+        bottomValue += pieceValue(type);
+    int topValue = 0;
+    for (auto type : topPieces)
+        topValue += pieceValue(type);
+    const int iconSize = std::max(16, ui::capturedTrayHeight(UiScale) - 10);
+    const int step = iconSize * 7 / 10;
+    const int stripPad = std::max(2, static_cast<int>(4 * UiScale));
+    auto drawTray = [&](const std::vector<PieceType>& pieces, Color color, int lead, int y)
+    {
+        const SDL_Rect strip{stripLeft, y - stripPad, stripWidth, iconSize + stripPad * 2};
+        SDL_SetRenderDrawBlendMode(a.renderer, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(a.renderer, 128, 128, 126, 36);
+        SDL_RenderFillRect(a.renderer, &strip);
+        const int startX = layout.board.x - frame + 4;
+        if (!pieces.empty())
+        {
+            // One light backdrop behind the whole row of icons (rather than a
+            // chip per icon, which overlapped messily) so a black piece still
+            // reads clearly against this dark theme.
+            const int clusterWidth = static_cast<int>(pieces.size() - 1) * step + iconSize;
+            const SDL_Rect cluster{startX - 3, y - 3, clusterWidth + 6, iconSize + 6};
+            SDL_SetRenderDrawColor(a.renderer, 214, 210, 200, 130);
+            SDL_RenderFillRect(a.renderer, &cluster);
+        }
+        int x = startX;
+        for (auto type : pieces)
+        {
+            if (auto* tex = a.assets->texture(Piece{type, color}, iconSize))
+            {
+                SDL_Rect dest{x, y, iconSize, iconSize};
+                SDL_RenderCopy(a.renderer, tex, nullptr, &dest);
+            }
+            x += step;
+        }
+        if (lead > 0)
+            text(a, "+" + std::to_string(lead), x + 6, y + iconSize / 2 - 8, rgb(196, 168, 110));
+    };
+    const int topGap = boardTop - (layout.toolbar.y + layout.toolbar.h);
+    const int topY = layout.toolbar.y + layout.toolbar.h + std::max(0, (topGap - iconSize) / 2);
+    drawTray(topPieces, topColor, topValue > bottomValue ? topValue - bottomValue : 0, topY);
+    const int bottomGap = layout.status.y - boardBottom;
+    const int bottomY = boardBottom + std::max(0, (bottomGap - iconSize) / 2);
+    drawTray(bottomPieces, bottomColor, bottomValue > topValue ? bottomValue - topValue : 0, bottomY);
+}
+
+void paintBoardContents(App& a)
 {
     const auto layout = workspace(a);
     const int squareSize = layout.board.w / 8;
     Position position = displayedPosition(a);
     const auto& desktop = ui::desktopTheme();
     SDL_SetRenderDrawBlendMode(a.renderer, SDL_BLENDMODE_BLEND);
-    SDL_Rect boardMat{layout.board.x - 5, layout.board.y - 5, layout.board.w + 10, layout.board.h + 10};
+    // Layered picture-frame mat around the board: a wood-toned outer band, a
+    // lighter beveled highlight ring, and a thin brass inlay against the
+    // squares, evoking a carved wooden board cabinet. The workspace layout
+    // reserves exactly ui::boardFrameMargin() of space for this, so the two
+    // must stay in sync.
+    const auto lighten = [](SDL_Color c, float factor)
+    {
+        return SDL_Color{Uint8(std::min(255.0f, c.r * factor)), Uint8(std::min(255.0f, c.g * factor)),
+                         Uint8(std::min(255.0f, c.b * factor)), 255};
+    };
+    const auto frameRect = [&](int m)
+    { return SDL_Rect{layout.board.x - m, layout.board.y - m, layout.board.w + m * 2, layout.board.h + m * 2}; };
+    const int frame = ui::boardFrameMargin(UiScale);
+    const int bevelMargin = std::max(4, frame - static_cast<int>(8 * UiScale));
+    const int brassMargin = std::max(2, static_cast<int>(4 * UiScale));
+    SDL_Rect outerFrame = frameRect(frame);
     SDL_SetRenderDrawColor(a.renderer, desktop.panelAlternate.r, desktop.panelAlternate.g, desktop.panelAlternate.b, 255);
-    SDL_RenderFillRect(a.renderer, &boardMat);
-    SDL_SetRenderDrawColor(a.renderer, desktop.separator.r, desktop.separator.g, desktop.separator.b, 220);
-    SDL_RenderDrawRect(a.renderer, &boardMat);
+    SDL_RenderFillRect(a.renderer, &outerFrame);
+    auto bevelColor = lighten(desktop.panelAlternate, 1.45f);
+    SDL_Rect bevelFrame = frameRect(bevelMargin);
+    SDL_SetRenderDrawColor(a.renderer, bevelColor.r, bevelColor.g, bevelColor.b, 255);
+    SDL_RenderFillRect(a.renderer, &bevelFrame);
+    SDL_Rect brassFrame = frameRect(brassMargin);
+    SDL_SetRenderDrawColor(a.renderer, desktop.selection.r, desktop.selection.g, desktop.selection.b, 255);
+    SDL_RenderFillRect(a.renderer, &brassFrame);
+    SDL_SetRenderDrawColor(a.renderer, 0, 0, 0, 110);
+    SDL_RenderDrawRect(a.renderer, &outerFrame);
     SDL_SetRenderDrawColor(a.renderer, 0, 0, 0, 70);
     SDL_Rect boardShadow{layout.board.x + 4, layout.board.y + 5, layout.board.w, layout.board.h};
     SDL_RenderFillRect(a.renderer, &boardShadow);
@@ -2218,6 +2473,63 @@ void drawBoard(App& a)
         if (auto texture = a.assets->texture(a.game.position().at(a.animation.move.to), squareSize))
             SDL_RenderCopy(a.renderer, texture, nullptr, &current);
     }
+}
+void drawBoard(App& a)
+{
+    if (!a.flipAnimation.active)
+    {
+        paintBoardContents(a);
+        return;
+    }
+    const Uint32 elapsed = SDL_GetTicks() - a.flipAnimation.started;
+    if (elapsed >= FlipAnimationDuration)
+    {
+        a.flipAnimation.active = false;
+        a.flipped = !a.flipped;
+        paintBoardContents(a);
+        return;
+    }
+    const float t = elapsed / float(FlipAnimationDuration);
+    int winW{}, winH{};
+    SDL_GetWindowSize(a.window, &winW, &winH);
+    if (!a.flipTexture || a.flipTextureW != winW || a.flipTextureH != winH)
+    {
+        if (a.flipTexture)
+            SDL_DestroyTexture(a.flipTexture);
+        a.flipTexture = SDL_CreateTexture(a.renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, winW, winH);
+        if (a.flipTexture)
+            SDL_SetTextureBlendMode(a.flipTexture, SDL_BLENDMODE_BLEND);
+        a.flipTextureW = winW;
+        a.flipTextureH = winH;
+    }
+    if (!a.flipTexture)
+    {
+        paintBoardContents(a);
+        return;
+    }
+    const auto layout = workspace(a);
+    const int frame = ui::boardFrameMargin(UiScale);
+    const SDL_Rect outerFrame{layout.board.x - frame, layout.board.y - frame, layout.board.w + frame * 2,
+                              layout.board.h + frame * 2};
+    SDL_SetRenderTarget(a.renderer, a.flipTexture);
+    SDL_SetRenderDrawBlendMode(a.renderer, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(a.renderer, 0, 0, 0, 0);
+    SDL_RenderClear(a.renderer);
+    paintBoardContents(a);
+    SDL_SetRenderTarget(a.renderer, nullptr);
+    // Spin the board flat, like a turntable seen from above: rotate a half
+    // turn while easing out to a smaller size and back, so the board's
+    // corners never swing past the space it normally occupies.
+    constexpr float Pi = 3.14159265f;
+    const float angleDegrees = 180.0f * t;
+    const float zoomOut = 0.3f * std::sin(Pi * t);
+    const float scale = 1.0f - zoomOut;
+    const int destW = std::max(2, static_cast<int>(outerFrame.w * scale));
+    const int destH = std::max(2, static_cast<int>(outerFrame.h * scale));
+    const SDL_Rect dest{outerFrame.x + (outerFrame.w - destW) / 2, outerFrame.y + (outerFrame.h - destH) / 2, destW,
+                        destH};
+    SDL_SetRenderDrawBlendMode(a.renderer, SDL_BLENDMODE_BLEND);
+    SDL_RenderCopyEx(a.renderer, a.flipTexture, &outerFrame, &dest, angleDegrees, nullptr, SDL_FLIP_NONE);
 }
 void processLan(App& a)
 {
@@ -2324,6 +2636,32 @@ void processLan(App& a)
         }
     }
 }
+void drawBackgroundGrid(App& a)
+{
+    const auto layout = workspace(a);
+    const auto& desktop = ui::desktopTheme();
+    int width{}, height{};
+    SDL_GetWindowSize(a.window, &width, &height);
+    const int top = layout.toolbar.y + layout.toolbar.h;
+    const int bottom = layout.status.y;
+    const int spacing = std::max(8, static_cast<int>(28 * UiScale));
+    const int majorEvery = 4;
+    SDL_SetRenderDrawBlendMode(a.renderer, SDL_BLENDMODE_BLEND);
+    int col = 0;
+    for (int x = spacing; x < width; x += spacing, ++col)
+    {
+        const bool major = col % majorEvery == majorEvery - 1;
+        SDL_SetRenderDrawColor(a.renderer, desktop.separator.r, desktop.separator.g, desktop.separator.b, major ? 150 : 80);
+        SDL_RenderDrawLine(a.renderer, x, top, x, bottom);
+    }
+    int row = 0;
+    for (int y = top + spacing; y < bottom; y += spacing, ++row)
+    {
+        const bool major = row % majorEvery == majorEvery - 1;
+        SDL_SetRenderDrawColor(a.renderer, desktop.separator.r, desktop.separator.g, desktop.separator.b, major ? 150 : 80);
+        SDL_RenderDrawLine(a.renderer, 0, y, width, y);
+    }
+}
 void draw(App& a)
 {
     processLan(a);
@@ -2348,7 +2686,9 @@ void draw(App& a)
     const auto& desktop = ui::desktopTheme();
     SDL_SetRenderDrawColor(a.renderer, desktop.window.r, desktop.window.g, desktop.window.b, desktop.window.a);
     SDL_RenderClear(a.renderer);
+    drawBackgroundGrid(a);
     drawBoard(a);
+    drawCapturedTrays(a);
     drawImGuiWorkspace(a);
     updateMenuHoverSound(a);
     ImGui::Render();
@@ -2416,7 +2756,7 @@ void handlePanelAction(App& a, PanelAction action)
                 a.confirmAction = ConfirmAction::NewGame;
             break;
         case PanelAction::Flip:
-            a.flipped = !a.flipped;
+            a.flipAnimation = {true, SDL_GetTicks()};
             break;
         case PanelAction::More:
             a.moreMenu = false;
@@ -2966,6 +3306,10 @@ void handleKeyUp(App& a, SDL_Keycode key)
             break;
     }
 }
+void adjustBoardZoom(App& a, int direction)
+{
+    a.settings.boardZoom = std::clamp(a.settings.boardZoom + (direction > 0 ? 0.08f : -0.08f), 0.5f, 1.0f);
+}
 void setTitle(App& a)
 {
     std::string title =
@@ -3030,17 +3374,26 @@ int runSdlApp()
         a.game = std::move(*recovered);
         a.game.setAutosavePath(autosaveFileName());
         a.hasRecovery = true;
+        showToast(a, "Resumed autosaved game.");
     }
     updateAi(a);
-    a.window = SDL_CreateWindow("Huffy Chess",
-                                SDL_WINDOWPOS_CENTERED,
-                                SDL_WINDOWPOS_CENTERED,
-                                usableDisplayResolution(a.settings.displayResolution).x,
-                                usableDisplayResolution(a.settings.displayResolution).y,
+    const auto startupSize = usableDisplayResolution(a.settings.displayResolution);
+    a.window = SDL_CreateWindow("Huffy Chess", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, startupSize.x,
+                                startupSize.y,
                                 SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
-                                    (a.settings.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
+                                    SDL_WINDOW_BORDERLESS);
     if (a.window)
-        SDL_SetWindowMinimumSize(a.window, 900, 640);
+    {
+        // Drag-resizing should only shrink the window a modest amount from
+        // the full display size, not all the way down to something tiny, so
+        // floor it at 75% of the usable display.
+        const auto fillBounds = fillDisplayBounds();
+        SDL_SetWindowMinimumSize(a.window, std::max(900, static_cast<int>(fillBounds.x * 0.75f)),
+                                  std::max(640, static_cast<int>(fillBounds.y * 0.75f)));
+        SDL_SetWindowHitTest(a.window, windowHitTest, &a);
+        if (a.settings.fullscreen)
+            SDL_MaximizeWindow(a.window);
+    }
     a.renderer = a.window ? SDL_CreateRenderer(a.window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC)
                           : nullptr;
     if (!a.renderer && a.window)
@@ -3137,6 +3490,8 @@ int runSdlApp()
                 if (square != NoSquare)
                     a.markedSquares[square] = !a.markedSquares[square];
             }
+            else if (!io.WantCaptureMouse && event.type == SDL_MOUSEWHEEL)
+                adjustBoardZoom(a, event.wheel.y);
             else if (!io.WantCaptureKeyboard && event.type == SDL_TEXTINPUT && a.editingPlayerName && a.settings.playerName.size() < 20)
                 a.settings.playerName += event.text.text;
             else if (!io.WantCaptureKeyboard && event.type == SDL_TEXTINPUT && a.editingLanAddress && a.lanAddress.size() < 45)
@@ -3168,6 +3523,8 @@ int runSdlApp()
     a.assets.reset();
     if (a.splashTexture)
         SDL_DestroyTexture(a.splashTexture);
+    if (a.flipTexture)
+        SDL_DestroyTexture(a.flipTexture);
     TTF_CloseFont(a.font);
     SDL_DestroyRenderer(a.renderer);
     SDL_DestroyWindow(a.window);

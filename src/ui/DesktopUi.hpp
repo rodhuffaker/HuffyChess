@@ -34,6 +34,8 @@ struct WorkspaceLayout
 
 const DesktopTheme& desktopTheme();
 void setDesktopTheme(int theme);
+int boardFrameMargin(float uiScale = 1.0f);
+int capturedTrayHeight(float uiScale = 1.0f);
 WorkspaceLayout workspaceLayout(int width, int height, int sidebarRatio, float uiScale = 1.0f);
 void fill(SDL_Renderer* renderer, SDL_Rect rect, SDL_Color color);
 void separator(SDL_Renderer* renderer, int x1, int y1, int x2, int y2);

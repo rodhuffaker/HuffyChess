@@ -15,11 +15,12 @@ struct Settings
     bool animateMoves{true};
     bool soundEnabled{true};
     bool flipBoard{false};
-    int boardTheme{0};
+    int boardTheme{6};
     int applicationTheme{0};
     int aiDifficulty{1};
     int displayResolution{0};
     int sidebarRatio{30};
+    float boardZoom{1.0f};
     bool fullscreen{true};
 };
 std::filesystem::path defaultSettingsPath();

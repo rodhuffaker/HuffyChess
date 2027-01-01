@@ -63,7 +63,7 @@ Settings load(const std::filesystem::path& path)
         else if (key == "board_theme")
             try
             {
-                s.boardTheme = std::clamp(std::stoi(value), 0, 5);
+                s.boardTheme = std::clamp(std::stoi(value), 0, 6);
             }
             catch (...)
             {
@@ -100,6 +100,14 @@ Settings load(const std::filesystem::path& path)
             catch (...)
             {
             }
+        else if (key == "board_zoom")
+            try
+            {
+                s.boardZoom = std::clamp(std::stof(value), 0.5f, 1.0f);
+            }
+            catch (...)
+            {
+            }
         else if (key == "fullscreen")
             s.fullscreen = value == "1";
     }
@@ -122,7 +130,8 @@ bool save(const Settings& s, const std::filesystem::path& path)
         << "\nflip_board=" << (s.flipBoard ? 1 : 0) << "\nboard_theme=" << s.boardTheme
         << "\napplication_theme=" << s.applicationTheme
         << "\nai_difficulty=" << s.aiDifficulty << "\ndisplay_resolution=" << s.displayResolution
-        << "\nsidebar_ratio=" << s.sidebarRatio << "\nfullscreen=" << (s.fullscreen ? 1 : 0) << '\n';
+        << "\nsidebar_ratio=" << s.sidebarRatio << "\nboard_zoom=" << s.boardZoom
+        << "\nfullscreen=" << (s.fullscreen ? 1 : 0) << '\n';
     return static_cast<bool>(out);
 }
 } // namespace chess::config

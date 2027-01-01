@@ -25,6 +25,14 @@ void setDesktopTheme(int selection)
     CurrentTheme = themes[std::clamp(selection, 0, 4)];
 }
 
+int boardFrameMargin(float uiScale)
+{
+    return static_cast<int>(26 * uiScale + 0.5f);
+}
+int capturedTrayHeight(float uiScale)
+{
+    return static_cast<int>(30 * uiScale + 0.5f);
+}
 WorkspaceLayout workspaceLayout(int width, int height, int sidebarRatio, float uiScale)
 {
     const auto& theme = desktopTheme();
@@ -35,10 +43,20 @@ WorkspaceLayout workspaceLayout(int width, int height, int sidebarRatio, float u
     const int contentTop = menuHeight + toolbarHeight;
     const int contentBottom = height - statusHeight;
     const int workspaceWidth = width - dockWidth - 4;
-    int boardSize = std::min(workspaceWidth - 16, contentBottom - contentTop - 16);
-    boardSize = std::max(8, boardSize - boardSize % 8);
-    const int boardX = std::max(8, (workspaceWidth - boardSize) / 2);
-    const int boardY = contentTop + std::max(8, (contentBottom - contentTop - boardSize) / 2);
+    const int contentHeight = contentBottom - contentTop;
+    // The frame and captured-piece trays want a fixed pixel margin, but on a
+    // small or narrow window that fixed amount can eat most of the space
+    // meant for the board; cap each as a share of what is actually available
+    // so the board always gets the lion's share of the room.
+    const int smallerDim = std::min(workspaceWidth, contentHeight);
+    const int rawMargin = 8 + boardFrameMargin(uiScale);
+    const int margin = std::min(rawMargin, std::max(4, static_cast<int>(smallerDim * 0.08f)));
+    const int rawVerticalMargin = rawMargin + capturedTrayHeight(uiScale);
+    const int verticalMargin = std::min(rawVerticalMargin, std::max(margin, static_cast<int>(contentHeight * 0.14f)));
+    int boardSize = std::min(workspaceWidth - margin * 2, contentHeight - verticalMargin * 2);
+    boardSize = std::max(160, boardSize - boardSize % 8);
+    const int boardX = std::max(margin, (workspaceWidth - boardSize) / 2);
+    const int boardY = contentTop + std::max(verticalMargin, (contentBottom - contentTop - boardSize) / 2);
     return {{0, 0, width, menuHeight},
             {0, menuHeight, width, toolbarHeight},
             {boardX, boardY, boardSize, boardSize},
