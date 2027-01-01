@@ -1,5 +1,7 @@
 # Huffy Chess
 
+![Huffy Chess](huffy.png)
+
 A native C++20 chess application. It supports offline play plus LAN games with direct IPv4 joining or automatic UDP discovery, a graphical SDL board, complete FEN state, legal moves, promotion selection, clocks, SAN/PGN export, and perft validation. Internet features are not included.
 
 ## Build
