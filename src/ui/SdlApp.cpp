@@ -160,8 +160,10 @@ struct App
     TTF_Font* font{};
     Mix_Chunk* moveSound{};
     Mix_Chunk* captureSound{};
+    Mix_Chunk* checkSound{};
     Mix_Chunk* checkmateSound{};
     Mix_Chunk* menuSelectSound{};
+    std::vector<Sint16> checkSamples;
     std::vector<Sint16> checkmateSamples;
     std::vector<Sint16> menuSelectSamples;
     ImGuiID lastHoveredItem{};
@@ -733,6 +735,11 @@ void playCheckmateTone(App& a)
     if (a.settings.soundEnabled && a.checkmateSound)
         Mix_PlayChannel(-1, a.checkmateSound, 0);
 }
+void playCheckTone(App& a)
+{
+    if (a.settings.soundEnabled && a.checkSound)
+        Mix_PlayChannel(-1, a.checkSound, 0);
+}
 void playMenuSelect(App& a, bool hover = false)
 {
     if (a.settings.soundEnabled && a.menuSelectSound)
@@ -757,6 +764,8 @@ void playMoveOutcome(App& a, bool capture)
     playTone(a, capture);
     if (a.game.status() == GameStatus::Checkmate)
         playCheckmateTone(a);
+    else if (a.game.position().inCheck(a.game.position().sideToMove()))
+        playCheckTone(a);
 }
 void loadMoveSound(App& a)
 {
@@ -769,6 +778,49 @@ void loadMoveSound(App& a)
     constexpr int sampleRate = 44100;
     constexpr int channels = 2;
     constexpr float Pi = 3.14159265f;
+    // A percussive low "clunk" (a brief noise click plus a fast-decaying low
+    // thump) with a bright two-note chime (a perfect fourth) layered just on
+    // top, for "check": meant to feel weighty and satisfying, stronger than
+    // the plain move/capture sounds, but not sharp or alarming.
+    constexpr float checkDuration = 0.22f;
+    constexpr float checkNoteLength = 0.075f;
+    constexpr float chimeStart = 0.025f;
+    const int checkFrames = static_cast<int>(sampleRate * checkDuration);
+    a.checkSamples.resize(static_cast<std::size_t>(checkFrames * channels));
+    std::uint32_t noiseState = 0x9e3779b9u;
+    auto noise = [&noiseState]()
+    {
+        noiseState ^= noiseState << 13;
+        noiseState ^= noiseState >> 17;
+        noiseState ^= noiseState << 5;
+        return (static_cast<float>(noiseState) / 2147483648.0f) - 1.0f;
+    };
+    for (int frame = 0; frame < checkFrames; ++frame)
+    {
+        const float time = static_cast<float>(frame) / sampleRate;
+
+        const float thumpEnvelope = std::exp(-time * 30.0f);
+        const float clickEnvelope = std::max(0.0f, 1.0f - time / 0.008f);
+        const float thunk = std::sin(time * 150.0f * 2.0f * Pi) * thumpEnvelope + noise() * clickEnvelope * 0.5f;
+
+        float chime = 0.0f;
+        if (time >= chimeStart)
+        {
+            const float chimeTime = time - chimeStart;
+            const float frequency = chimeTime < checkNoteLength ? 740.0f : 987.77f;
+            const float localTime = std::fmod(chimeTime, checkNoteLength);
+            const float chimeEnvelope =
+                std::min(1.0f, localTime * 60.0f) * std::max(0.0f, 1.0f - localTime / checkNoteLength);
+            chime = (std::sin(localTime * frequency * 2.0f * Pi) + 0.3f * std::sin(localTime * frequency * 4.0f * Pi)) *
+                    chimeEnvelope;
+        }
+
+        const auto sample = static_cast<Sint16>(std::clamp(thunk * 7200.0f + chime * 4200.0f, -32000.0f, 32000.0f));
+        a.checkSamples[frame * channels] = sample;
+        a.checkSamples[frame * channels + 1] = sample;
+    }
+    a.checkSound = Mix_QuickLoad_RAW(reinterpret_cast<Uint8*>(a.checkSamples.data()),
+                                      static_cast<Uint32>(a.checkSamples.size() * sizeof(Sint16)));
     constexpr float duration = 0.72f;
     const int frames = static_cast<int>(sampleRate * duration);
     a.checkmateSamples.resize(static_cast<std::size_t>(frames * channels));
@@ -3426,6 +3478,8 @@ int runSdlApp()
             Mix_FreeChunk(a.moveSound);
         if (a.captureSound)
             Mix_FreeChunk(a.captureSound);
+        if (a.checkSound)
+            Mix_FreeChunk(a.checkSound);
         if (a.checkmateSound)
             Mix_FreeChunk(a.checkmateSound);
         if (a.menuSelectSound)
@@ -3514,6 +3568,8 @@ int runSdlApp()
         Mix_FreeChunk(a.moveSound);
     if (a.captureSound)
         Mix_FreeChunk(a.captureSound);
+    if (a.checkSound)
+        Mix_FreeChunk(a.checkSound);
     if (a.checkmateSound)
         Mix_FreeChunk(a.checkmateSound);
     if (a.menuSelectSound)

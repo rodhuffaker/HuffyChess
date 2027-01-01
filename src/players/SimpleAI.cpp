@@ -199,6 +199,7 @@ int pieceActivityScore(const Position& position, Color perspective)
     std::array<int, 8> blackPawnFiles{};
     int whiteKingSquare = NoSquare;
     int blackKingSquare = NoSquare;
+    const bool endgame = isEndgame(position);
 
     for (int square = 0; square < 64; ++square)
     {
@@ -276,7 +277,7 @@ int pieceActivityScore(const Position& position, Color perspective)
                 sideScore += 10;
         }
 
-        if (piece.type == PieceType::King && isEndgame(position))
+        if (piece.type == PieceType::King && endgame)
         {
             const int distanceFromCenter = std::abs(fileOf(square) - 3) + std::abs(rankOf(square) - 3);
             sideScore += 18 - distanceFromCenter * 3;
@@ -290,7 +291,7 @@ int pieceActivityScore(const Position& position, Color perspective)
     if (blackBishops >= 2)
         score += perspective == Color::Black ? 30 : -30;
 
-    if (whiteKingSquare != NoSquare && blackKingSquare != NoSquare && isEndgame(position))
+    if (whiteKingSquare != NoSquare && blackKingSquare != NoSquare && endgame)
     {
         const int kingDistance = std::abs(fileOf(whiteKingSquare) - fileOf(blackKingSquare)) +
                                  std::abs(rankOf(whiteKingSquare) - rankOf(blackKingSquare));
@@ -299,7 +300,7 @@ int pieceActivityScore(const Position& position, Color perspective)
 
     return score;
 }
-int evaluate(const Position& position, Color perspective)
+int materialAndPlacement(const Position& position, Color perspective)
 {
     int score = 0;
     for (int square = 0; square < 64; ++square)
@@ -308,6 +309,11 @@ int evaluate(const Position& position, Color perspective)
         if (piece.type != PieceType::None)
             score += (piece.color == perspective ? 1 : -1) * (value(piece.type) + positional(piece, square));
     }
+    return score;
+}
+int evaluate(const Position& position, Color perspective)
+{
+    int score = materialAndPlacement(position, perspective);
     score += pawnStructureScore(position, perspective);
     score += pieceActivityScore(position, perspective);
     return score;
@@ -323,10 +329,7 @@ bool hasSignificantMaterial(const Position& position)
     }
     return false;
 }
-int moveOrderingScore(Position& position,
-                      const Move& move,
-                      const UndoState& undo,
-                      Color perspective,
+int moveOrderingScore(Position& position, const Move& move, const UndoState& undo, Color perspective,
                       const std::optional<Move>& ttMove)
 {
     if (ttMove && move == *ttMove)
@@ -343,10 +346,14 @@ int moveOrderingScore(Position& position,
         score += PromotionBias + value(move.promotion);
     if (position.inCheck(position.sideToMove()))
         score += CheckBias;
-    score += evaluate(position, perspective) / 20;
+    // A cheap material/placement-only term (no pawn-structure or piece-activity
+    // scan) keeps ordering quality close to a full evaluate() without paying for
+    // the two expensive O(64) submodules on every candidate move at every node.
+    score += materialAndPlacement(position, perspective) / 20;
     return score;
 }
-std::vector<std::pair<Move, int>> orderedMoves(Position& position, Color perspective, const std::optional<Move>& ttMove = std::nullopt)
+std::vector<std::pair<Move, int>> orderedMoves(Position& position, Color perspective,
+                                                const std::optional<Move>& ttMove = std::nullopt)
 {
     std::vector<std::pair<Move, int>> ordered;
     ordered.reserve(32);

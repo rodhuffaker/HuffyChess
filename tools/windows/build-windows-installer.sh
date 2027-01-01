@@ -37,4 +37,4 @@ cp "$HERE/huffy-chess.nsi" "$STAGE/"
 MAKENSIS="${MAKENSIS:-makensis}"
 cd "$STAGE"
 "$MAKENSIS" huffy-chess.nsi
-echo "Installer written to $STAGE/HuffyChess-0.1.2-win64-installer.exe"
+echo "Installer written to $STAGE/HuffyChess-0.1.3-win64-installer.exe"

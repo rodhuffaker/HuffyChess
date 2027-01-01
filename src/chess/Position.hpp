@@ -67,6 +67,8 @@ struct UndoState
     int enPassantSquare{NoSquare};
     int halfmoveClock{};
     int fullmoveNumber{1};
+    int whiteKingSquare{NoSquare};
+    int blackKingSquare{NoSquare};
 };
 
 class Position
@@ -113,6 +115,8 @@ private:
     int enPassantSquare_{NoSquare};
     int halfmoveClock_{};
     int fullmoveNumber_{1};
+    int whiteKingSquare_{NoSquare};
+    int blackKingSquare_{NoSquare};
     void addMove(std::vector<Move>& moves,
                  int from,
                  int to,

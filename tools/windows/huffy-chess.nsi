@@ -1,6 +1,6 @@
 Unicode true
 Name "Huffy Chess"
-OutFile "HuffyChess-0.1.2-win64-installer.exe"
+OutFile "HuffyChess-0.1.3-win64-installer.exe"
 InstallDir "$PROGRAMFILES64\Huffy Chess"
 RequestExecutionLevel admin
 !include "MUI2.nsh"
@@ -44,7 +44,7 @@ Section "Install"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\HuffyChess" "DisplayName" "Huffy Chess"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\HuffyChess" "UninstallString" "$INSTDIR\Uninstall.exe"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\HuffyChess" "DisplayIcon" "$INSTDIR\huffy-chess.exe"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\HuffyChess" "DisplayVersion" "0.1.2"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\HuffyChess" "DisplayVersion" "0.1.3"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\HuffyChess" "Publisher" "Huffy Chess"
 SectionEnd
 

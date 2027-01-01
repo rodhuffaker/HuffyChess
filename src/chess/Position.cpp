@@ -136,7 +136,10 @@ std::optional<Position> Position::fromFen(const std::string& fenText)
         auto piece = pieceFromChar(c);
         if (!piece || file >= 8 || rank < 0)
             return std::nullopt;
-        p.board_[rank * 8 + file++] = *piece;
+        const int square = rank * 8 + file++;
+        p.board_[square] = *piece;
+        if (piece->type == PieceType::King)
+            (piece->color == Color::White ? p.whiteKingSquare_ : p.blackKingSquare_) = square;
     }
     if (rank != 0 || file != 8 || (side != "w" && side != "b"))
         return std::nullopt;
@@ -215,10 +218,7 @@ const Piece& Position::at(int square) const
 }
 int Position::kingSquare(Color color) const
 {
-    for (int i = 0; i < 64; ++i)
-        if (board_[i].type == PieceType::King && board_[i].color == color)
-            return i;
-    return NoSquare;
+    return color == Color::White ? whiteKingSquare_ : blackKingSquare_;
 }
 void Position::addMove(std::vector<Move>& ms, int from, int to, std::uint8_t flags, PieceType promo) const
 {
@@ -400,11 +400,14 @@ bool Position::makeMove(const Move& m, UndoState& u)
 {
     if (!valid(m.from) || !valid(m.to) || board_[m.from].type == PieceType::None || board_[m.from].color != sideToMove_)
         return false;
-    u = {board_, sideToMove_, castlingRights_, enPassantSquare_, halfmoveClock_, fullmoveNumber_};
+    u = {board_,          sideToMove_,     castlingRights_, enPassantSquare_,
+         halfmoveClock_,  fullmoveNumber_, whiteKingSquare_, blackKingSquare_};
     Piece moving = board_[m.from];
     Piece captured = board_[m.to];
     board_[m.to] = moving;
     board_[m.from] = {};
+    if (moving.type == PieceType::King)
+        (moving.color == Color::White ? whiteKingSquare_ : blackKingSquare_) = m.to;
     if (m.flags & EnPassant)
     {
         int cap = m.to + (moving.color == Color::White ? -8 : 8);
@@ -446,7 +449,8 @@ bool Position::makeMove(const Move& m, UndoState& u)
 }
 void Position::makeNullMove(UndoState& u)
 {
-    u = {board_, sideToMove_, castlingRights_, enPassantSquare_, halfmoveClock_, fullmoveNumber_};
+    u = {board_,          sideToMove_,     castlingRights_, enPassantSquare_,
+         halfmoveClock_,  fullmoveNumber_, whiteKingSquare_, blackKingSquare_};
     enPassantSquare_ = NoSquare;
     ++halfmoveClock_;
     if (sideToMove_ == Color::Black)
@@ -461,6 +465,8 @@ void Position::undoMove(const UndoState& u)
     enPassantSquare_ = u.enPassantSquare;
     halfmoveClock_ = u.halfmoveClock;
     fullmoveNumber_ = u.fullmoveNumber;
+    whiteKingSquare_ = u.whiteKingSquare;
+    blackKingSquare_ = u.blackKingSquare;
 }
 std::vector<Move> Position::legalMoves()
 {
